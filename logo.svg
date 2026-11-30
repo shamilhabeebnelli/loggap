@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="loggap logo: letter N drawn as log ticks with a silent gap">
+<rect width="256" height="256" rx="44" fill="#0f1b2d"/>
+<g stroke="#5b7090" stroke-width="6" stroke-linecap="round"><path d="M28 54h40M188 54h40M28 202h40M188 202h40"/></g>
+<g fill="none" stroke="#f4c542" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"><path d="M78 196V60"/><path d="M178 196V60"/></g>
+<path d="M78 60L178 196" stroke="#f4c542" stroke-width="22" stroke-linecap="round" stroke-dasharray="52 40" fill="none"/>
+<text x="128" y="238" text-anchor="middle" font-family="monospace" font-size="16" fill="#8fa3c0">gap &gt;= 5m</text>
+</svg>
