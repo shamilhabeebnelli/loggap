@@ -1,0 +1,46 @@
+#!/usr/bin/env perl
+# loggap - report silent gaps between timestamped log lines. Core Perl only. MIT.
+use strict; use warnings;
+use Time::Local qw(timegm);
+$SIG{__DIE__}=sub { print STDERR @_; exit 2 };
+my %M=(jan=>0,feb=>1,mar=>2,apr=>3,may=>4,jun=>5,jul=>6,aug=>7,sep=>8,oct=>9,nov=>10,dec=>11);
+my ($min,$top,$json,$year)=(60,0,0,undef); my @files;
+sub dur { my $s=shift; $s=~/^(\d+(?:\.\d+)?)([smhd]?)$/ or die "bad duration '$s' (use 90, 30s, 2m, 1h, 1d)\n";
+  return $1*({s=>1,m=>60,h=>3600,d=>86400,''=>1}->{$2}); }
+sub fmt { my $s=int(shift); my @p; for my $u ([86400,'d'],[3600,'h'],[60,'m'],[1,'s']) { if ($s>=$u->[0]||(!@p&&$u->[1] eq 's')) { push @p,int($s/$u->[0]).$u->[1]; $s%=$u->[0]; } } join(' ',@p) }
+while (@ARGV) { my $a=shift @ARGV;
+  if ($a eq '-h'||$a eq '--help') { print "usage: loggap [--min 2m] [--top N] [--json] [--year YYYY] [FILE...]\nFinds gaps between consecutive timestamped lines. Reads stdin if no FILE.\nTimestamps: ISO 8601 (Z/offset/none=UTC), syslog 'Nov 30 18:04:01' (needs --year or uses current), Apache [30/Nov/2026:18:04:01 +0530], epoch seconds.\nExit: 0 no gaps, 1 gaps found, 2 error.\n"; exit 0 }
+  elsif ($a eq '--min') { $min=dur(shift @ARGV // die "--min needs a value\n") }
+  elsif ($a eq '--top') { $top=shift @ARGV // die "--top needs a value\n"; $top=~/^\d+$/ or die "bad --top\n" }
+  elsif ($a eq '--year') { $year=shift @ARGV // die "--year needs a value\n"; $year=~/^\d{4}$/ or die "bad --year\n" }
+  elsif ($a eq '--json') { $json=1 }
+  elsif ($a eq '-' ) { push @files,'-' }
+  elsif ($a=~/^-/) { print STDERR "unknown option $a\n"; exit 2 }
+  else { push @files,$a } }
+@files=('-') unless @files;
+$year//=(gmtime)[5]+1900;
+sub off { my $z=shift; return 0 unless defined $z && $z ne 'Z'; $z=~/^([+-])(\d\d):?(\d\d)$/ or return 0; ($1 eq '-'?-1:1)*($2*3600+$3*60) }
+sub parse { my $l=shift;
+  if ($l=~/(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(\.\d+)?\s*(Z|[+-]\d\d:?\d\d)?/) {
+    my $t=eval{timegm($6,$5,$4,$3,$2-1,$1)}; return undef unless defined $t; return $t+($7?$7:0)-off($8) }
+  if ($l=~/\[(\d\d)\/([A-Za-z]{3})\/(\d{4}):(\d\d):(\d\d):(\d\d)\s*([+-]\d{4})?\]/) {
+    my $m=$M{lc $2}; return undef unless defined $m; my $t=eval{timegm($6,$5,$4,$1,$m,$3)}; return undef unless defined $t; return $t-off($7) }
+  if ($l=~/^([A-Za-z]{3})\s+(\d{1,2})\s+(\d\d):(\d\d):(\d\d)\b/) {
+    my $m=$M{lc $1}; return undef unless defined $m; my $t=eval{timegm($5,$4,$3,$2,$m,$year)}; return $t }
+  if ($l=~/^\s*(\d{10})(\.\d+)?\b/) { return $1+($2?$2:0) }
+  return undef }
+my ($prev,$prevl,$prevf,$prevn,@gaps,$n,$un,$back)=(undef); $n=$un=$back=0;
+for my $f (@files) { my $fh; if ($f eq '-') { $fh=\*STDIN } else { open($fh,'<',$f) or do { print STDERR "cannot open $f: $!\n"; exit 2 } }
+  while (my $l=<$fh>) { chomp $l; my $t=parse($l); if (!defined $t) { $un++; next } $n++;
+    if (defined $prev) { my $d=$t-$prev; if ($d<0) { $back++; next } elsif ($d>=$min) { push @gaps,{secs=>$d,from=>$prev,to=>$t,fl=>$prevf,fn=>$prevn,tl=>$f,tn=>$.,fline=>$prevl,tline=>$l} } }
+    ($prev,$prevl,$prevf,$prevn)=($t,$l,$f,$.); }
+  close $fh unless $f eq '-'; }
+@gaps=sort { $b->{secs}<=>$a->{secs} || $a->{from}<=>$b->{from} } @gaps; @gaps=@gaps[0..$top-1] if $top && @gaps>$top;
+sub iso { my @g=gmtime(int shift); sprintf('%04d-%02d-%02dT%02d:%02d:%02dZ',$g[5]+1900,$g[4]+1,@g[3,2,1,0]) }
+sub trunc { my $s=shift; $s=~s/\t/ /g; length($s)>100?substr($s,0,97).'...':$s }
+sub js { my $s=shift; $s=~s/(["\\])/\\$1/g; $s=~s/\n/\\n/g; $s=~s/\r/\\r/g; $s=~s/\t/\\t/g; $s=~s/([\x00-\x1f])/sprintf('\\u%04x',ord $1)/ge; "\"$s\"" }
+if ($json) { print "{\"min_seconds\":$min,\"timestamped_lines\":$n,\"skipped_lines\":$un,\"out_of_order\":$back,\"gaps\":[";
+  print join(',',map { sprintf('{"seconds":%s,"from":"%s","to":"%s","after_line":%d,"before_line":%d,"after_file":%s,"before_file":%s}',$_->{secs},iso($_->{from}),iso($_->{to}),$_->{fn},$_->{tn},js($_->{fl}),js($_->{tl})) } @gaps); print "]}\n"; }
+else { for my $g (@gaps) { printf "GAP %s  %s -> %s (UTC)\n  line %d: %s\n  line %d: %s\n",fmt($g->{secs}),iso($g->{from}),iso($g->{to}),$g->{fn},trunc($g->{fline}),$g->{tn},trunc($g->{tline}) }
+  printf STDERR "%d gap(s) >= %s in %d timestamped lines; %d lines had no timestamp; %d out-of-order skipped\n",scalar(@gaps),fmt($min),$n,$un,$back; }
+exit(@gaps?1:0);
