@@ -54,4 +54,4 @@ If you need more, look at [log-gap](https://stromberg.dnsalias.org/~strombrg/log
 sh test.sh
 ```
 
-MIT licensed.
+Fork-and-Use License (permission required to modify).
